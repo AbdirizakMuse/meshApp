@@ -1,4 +1,20 @@
 const HARDCODED_MESSAGE = "Checking in from Mesh Dispatch.";
+const SENSOR_API_URL = "https://nodered.nicktorstenson.com/sensor-api";
+const SENSOR_POLL_INTERVAL = 30_000;
+const SENSOR_FIELDS = [
+  ["verification_key", "Verification key", "Christian"],
+  ["ambient_temperature", "Ambient temperature", "Brandon"],
+  ["ambient_humidity", "Ambient humidity", "Brandon"],
+  ["barometric_pressure", "Barometric pressure", "Brandon"],
+  ["soil_humidity", "Soil humidity 1", "John"],
+  ["soil_humidity_2", "Soil humidity 2", "Ahmed"],
+  ["door_open", "Door", "Jose"],
+  ["light_level", "Light level", "Ed"],
+  ["temperature", "Temperature", "Ed"],
+  ["is_at_school", "At school", "Vincent"],
+  ["air_quality", "Air quality", "Nick"],
+  ["grade", "Grade", "Jenni"],
+];
 
 const elements = {
   statusDot: document.querySelector("#status-dot"),
@@ -20,6 +36,12 @@ const elements = {
   clear: document.querySelector("#clear-button"),
   footerNode: document.querySelector("#footer-node"),
   toast: document.querySelector("#toast"),
+  sensorGrid: document.querySelector("#sensor-grid"),
+  sensorApiStatus: document.querySelector("#sensor-api-status"),
+  sensorRefresh: document.querySelector("#sensor-refresh"),
+  sensorUpdated: document.querySelector("#sensor-updated"),
+  mqttStatus: document.querySelector("#mqtt-status"),
+  mqttLog: document.querySelector("#mqtt-log"),
 };
 
 let channels = [];
@@ -28,6 +50,9 @@ let radio = null;
 let socket = null;
 let receivedCount = 0;
 let toastTimer;
+let sensorRequestActive = false;
+let mqttSocket = null;
+let mqttReconnectTimer;
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
@@ -44,6 +69,174 @@ function showToast(message) {
   elements.toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => elements.toast.classList.remove("visible"), 3400);
+}
+
+function formatSensorValue(key, value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (key === "door_open") {
+    if (value === true || value === 1 || value === "1") return "Open";
+    if (value === false || value === 0 || value === "0") return "Closed";
+  }
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return String(value);
+}
+
+function renderSensors(values, metadata = {}) {
+  elements.sensorGrid.replaceChildren();
+  for (const [key, label, owner] of SENSOR_FIELDS) {
+    const card = document.createElement("article");
+    card.className = "sensor-card";
+
+    const title = document.createElement("div");
+    title.className = "sensor-card-heading";
+    const name = document.createElement("h3");
+    name.textContent = label;
+    const source = document.createElement("span");
+    source.textContent = owner;
+    title.append(name, source);
+
+    const value = document.createElement("strong");
+    value.className = "sensor-value";
+    value.textContent = formatSensorValue(key, values[key]);
+
+    const details = document.createElement("div");
+    details.className = "sensor-card-meta";
+    const itemMeta = metadata[key];
+    if (itemMeta?.node_id) {
+      const node = document.createElement("span");
+      node.textContent = itemMeta.node_id;
+      details.append(node);
+    }
+    if (itemMeta?.timestamp) {
+      const updated = new Date(itemMeta.timestamp);
+      const time = document.createElement("time");
+      time.textContent = Number.isNaN(updated.getTime())
+        ? itemMeta.timestamp
+        : updated.toLocaleString();
+      time.dateTime = itemMeta.timestamp;
+      details.append(time);
+    }
+
+    card.append(title, value, details);
+    elements.sensorGrid.append(card);
+  }
+}
+
+function setSensorStatus(status, state) {
+  elements.sensorApiStatus.textContent = status;
+  elements.sensorApiStatus.classList.toggle("connected", state === "connected");
+  elements.sensorApiStatus.classList.toggle("error", state === "error");
+}
+
+async function refreshSensors() {
+  if (sensorRequestActive) return;
+  sensorRequestActive = true;
+  elements.sensorRefresh.disabled = true;
+  setSensorStatus("Updating…", "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(SENSOR_API_URL, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Sensor API returned ${response.status}`);
+    const result = await response.json();
+    if (!result?.values || typeof result.values !== "object") {
+      throw new Error("Sensor API response is missing its values object.");
+    }
+    renderSensors(result.values, result.meta || {});
+    setSensorStatus("Connected", "connected");
+    elements.sensorUpdated.textContent = `Last checked ${new Date().toLocaleTimeString()}`;
+  } catch (error) {
+    setSensorStatus("Unavailable", "error");
+    elements.sensorUpdated.textContent = error.name === "AbortError"
+      ? "Sensor API request timed out. Retrying shortly."
+      : `${error.message}. Retrying shortly.`;
+  } finally {
+    clearTimeout(timeout);
+    sensorRequestActive = false;
+    elements.sensorRefresh.disabled = false;
+  }
+}
+
+function renderMqttStatus(status) {
+  elements.mqttStatus.textContent = status;
+  elements.mqttStatus.classList.toggle("connected", status === "Connected");
+}
+
+function addMqttEvent(event) {
+  if (event.type === "status") {
+    renderMqttStatus(event.connected ? "Connected" : event.status || "Disconnected");
+    return;
+  }
+  if (event.type !== "mqtt") return;
+
+  document.querySelector("#mqtt-empty")?.remove();
+  const entry = document.createElement("article");
+  entry.className = "mqtt-entry";
+  const heading = document.createElement("div");
+  heading.className = "mqtt-entry-heading";
+  const topic = document.createElement("code");
+  topic.textContent = event.topic;
+  const time = document.createElement("time");
+  time.textContent = new Date(event.received_at).toLocaleTimeString();
+  heading.append(topic, time);
+
+  const payload = document.createElement("pre");
+  payload.textContent = typeof event.payload === "string"
+    ? event.payload
+    : JSON.stringify(event.payload, null, 2);
+  entry.append(heading, payload);
+  elements.mqttLog.prepend(entry);
+  while (elements.mqttLog.children.length > 20) {
+    elements.mqttLog.lastElementChild.remove();
+  }
+}
+
+function openMqttEventStream() {
+  const bridgeUrl = window.MESH_MQTT_BRIDGE_URL;
+  if (!bridgeUrl) {
+    renderMqttStatus("Bridge not configured");
+    return;
+  }
+
+  let base;
+  try {
+    base = new URL(bridgeUrl);
+  } catch {
+    renderMqttStatus("Invalid bridge URL");
+    return;
+  }
+  if (base.protocol !== "http:" && base.protocol !== "https:") {
+    renderMqttStatus("Invalid bridge URL");
+    return;
+  }
+  const scheme = base.protocol === "https:" ? "wss:" : "ws:";
+  try {
+    mqttSocket = new WebSocket(`${scheme}//${base.host}/api/mqtt/events`);
+  } catch (error) {
+    renderMqttStatus("Connection error");
+    console.error("Could not connect to MQTT bridge:", error);
+    return;
+  }
+  renderMqttStatus("Connecting…");
+  mqttSocket.addEventListener("message", (event) => {
+    try {
+      addMqttEvent(JSON.parse(event.data));
+    } catch (error) {
+      console.error("Invalid MQTT bridge event:", error);
+    }
+  });
+  mqttSocket.addEventListener("close", () => {
+    renderMqttStatus("Disconnected");
+    clearTimeout(mqttReconnectTimer);
+    mqttReconnectTimer = setTimeout(openMqttEventStream, 3000);
+  });
+  mqttSocket.addEventListener("error", () => {
+    renderMqttStatus("Connection error");
+    mqttSocket.close();
+  });
 }
 
 function setConnected(connected) {
@@ -256,5 +449,10 @@ elements.clear.addEventListener("click", () => {
   receivedCount = 0;
   filterLog();
 });
+elements.sensorRefresh.addEventListener("click", refreshSensors);
 
 setConnected(false);
+renderSensors({});
+refreshSensors();
+setInterval(refreshSensors, SENSOR_POLL_INTERVAL);
+openMqttEventStream();

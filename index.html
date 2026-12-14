@@ -9,18 +9,19 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="assets/styles.css?v=2" />
+    <script src="assets/config.js"></script>
     <script type="module" src="assets/app.js"></script>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="wordmark" href="/" aria-label="Mesh Dispatch home">
+        <a class="wordmark" href="./" aria-label="Mesh Dispatch home">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
           <span>mesh<span class="wordmark-light">dispatch</span></span>
         </a>
         <div class="topbar-right">
           <span class="connection-label"><span class="status-dot" id="status-dot"></span><span id="connection-status">Not connected</span></span>
-          <span class="local-label">LOCAL CONSOLE <span>01</span></span>
+          <span class="local-label">SENSOR CONSOLE <span>01</span></span>
         </div>
       </header>
 
@@ -31,6 +32,34 @@
             <h1 id="page-title">Mesh dispatch<span class="title-period">.</span></h1>
           </div>
           <p class="intro-note">Private link to your nearby radio.<br />Messages travel over the mesh.</p>
+        </section>
+
+        <section class="sensor-dashboard" aria-labelledby="sensor-heading">
+          <div class="dashboard-heading">
+            <div>
+              <p class="eyebrow">LIVE SENSOR DATA</p>
+              <h2 id="sensor-heading">Sensor dashboard</h2>
+            </div>
+            <div class="dashboard-actions">
+              <span class="sensor-api-status" id="sensor-api-status" role="status">Loading sensor data…</span>
+              <button class="button button-muted" id="sensor-refresh" type="button">Refresh</button>
+            </div>
+          </div>
+          <div class="sensor-grid" id="sensor-grid" aria-live="polite"></div>
+          <div class="sensor-updated" id="sensor-updated">Waiting for first update</div>
+        </section>
+
+        <section class="mqtt-panel" aria-labelledby="mqtt-heading">
+          <div class="mqtt-heading">
+            <div>
+              <p class="eyebrow">MESHTASTIC PUBLIC BROKER</p>
+              <h2 id="mqtt-heading">MQTT traffic</h2>
+            </div>
+            <span class="mqtt-status" id="mqtt-status" role="status">Not configured</span>
+          </div>
+          <div class="mqtt-log" id="mqtt-log" role="log" aria-live="polite" aria-relevant="additions">
+            <p class="mqtt-empty" id="mqtt-empty">Configure a Python bridge and MQTT topic to receive broker traffic.</p>
+          </div>
         </section>
 
         <section class="radio-strip" aria-label="Radio connection">
@@ -86,7 +115,7 @@
         </div>
       </main>
 
-      <footer class="footer"><span>MESHTASTIC CLIENT / LOCAL ONLY</span><span id="footer-node">RADIO ID --</span><span>BLE <b>●</b> READY</span></footer>
+      <footer class="footer"><span>SENSOR API / MQTT + BLE</span><span id="footer-node">RADIO ID --</span><span>BLE <b>●</b> READY</span></footer>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
   </body>

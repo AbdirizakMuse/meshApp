@@ -46,6 +46,31 @@ h1 { margin: 9px 0 0; font-size: clamp(32px, 4vw, 45px); letter-spacing: 0; line
 .radio-identity strong { display: block; margin-top: 5px; font-size: 13px; font-weight: 700; }
 .radio-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
 .radio-controls { display: flex; gap: 8px; align-items: center; }
+.sensor-dashboard, .mqtt-panel { margin-bottom: 16px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.9); }
+.dashboard-heading, .mqtt-heading { padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.dashboard-heading h2, .mqtt-heading h2 { margin-top: 5px; }
+.dashboard-actions { display: flex; align-items: center; gap: 12px; }
+.sensor-api-status, .sensor-updated, .mqtt-status { color: #78827b; font: 9px var(--mono); }
+.sensor-api-status::before, .mqtt-status::before { content: ""; width: 6px; height: 6px; margin-right: 7px; display: inline-block; vertical-align: 1px; border-radius: 50%; background: #a7b0aa; }
+.sensor-api-status.error::before { background: #e2a04b; }
+.sensor-api-status.connected::before { background: #72a513; }
+.mqtt-status.connected::before { background: #72a513; }
+.sensor-grid { padding: 0 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.sensor-card { min-width: 0; min-height: 100px; padding: 12px; border: 1px solid #e8ece5; border-radius: 6px; background: #fbfcf9; }
+.sensor-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.sensor-card-heading h3 { margin: 0; color: #657168; font-size: 10px; font-weight: 600; }
+.sensor-card-heading span { color: #a0a9a2; font: 8px var(--mono); }
+.sensor-value { display: block; margin-top: 11px; overflow-wrap: anywhere; color: var(--ink); font-size: 18px; font-weight: 700; }
+.sensor-card-meta { margin-top: 7px; display: flex; flex-direction: column; gap: 3px; color: #98a19b; font: 8px var(--mono); }
+.sensor-updated { padding: 12px 20px 14px; text-align: right; }
+.mqtt-heading { padding-bottom: 13px; }
+.mqtt-status { white-space: nowrap; }
+.mqtt-log { max-height: 230px; overflow-y: auto; padding: 0 20px 14px; }
+.mqtt-empty { margin: 0; padding: 14px; color: #849087; background: #f7f8f4; border-radius: 5px; font-size: 10px; line-height: 1.6; }
+.mqtt-entry { padding: 10px 0; border-top: 1px solid #edf0e9; }
+.mqtt-entry-heading { display: flex; justify-content: space-between; gap: 12px; color: #849087; font: 8px var(--mono); }
+.mqtt-entry-heading code { min-width: 0; overflow-wrap: anywhere; color: #567314; }
+.mqtt-entry pre { margin: 7px 0 0; overflow: auto; color: #48554d; font: 9px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .device-select-wrap select { width: 185px; height: 38px; padding: 0 28px 0 11px; color: var(--ink); background: #f8f9f5; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; }
 .button { height: 38px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border: 1px solid transparent; border-radius: 5px; font-size: 11px; font-weight: 700; transition: background .16s ease, transform .16s ease; }
 .button:not(:disabled):hover { transform: translateY(-1px); }
@@ -121,6 +146,7 @@ h2 { margin: 6px 0 0; font-size: 16px; font-weight: 700; letter-spacing: 0; }
   .device-select-wrap { flex: 1; min-width: 180px; }
   .device-select-wrap select { width: 100%; }
   .workspace-grid { grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); }
+  .sensor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 650px) {
   .topbar { height: 61px; padding: 0 18px; }
@@ -144,6 +170,14 @@ h2 { margin: 6px 0 0; font-size: 16px; font-weight: 700; letter-spacing: 0; }
   .send-bar { align-items: stretch; flex-direction: column; }
   .button-accent { width: 100%; }
   .footer { padding: 0 16px; font-size: 8px; }
+  .dashboard-heading, .mqtt-heading { padding: 15px; }
+  .dashboard-heading { align-items: flex-start; flex-direction: column; }
+  .dashboard-actions { width: 100%; justify-content: space-between; }
+  .sensor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 10px; gap: 7px; }
+  .sensor-card { padding: 10px; }
+  .sensor-card-heading { flex-direction: column; gap: 3px; }
+  .sensor-updated { padding: 10px 15px 12px; }
+  .mqtt-log { padding: 0 12px 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
