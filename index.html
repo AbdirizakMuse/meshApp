@@ -8,8 +8,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="assets/styles.css?v=2" />
+    <link rel="stylesheet" href="assets/styles.css?v=4" />
     <script src="assets/config.js"></script>
+    <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
     <script type="module" src="assets/app.js"></script>
   </head>
   <body>
@@ -28,10 +29,10 @@
       <main>
         <section class="intro-row" aria-labelledby="page-title">
           <div>
-            <p class="eyebrow">FIELD MESSAGING / BLUETOOTH LE</p>
+            <p class="eyebrow">FIELD MESSAGING / LORA + MQTT</p>
             <h1 id="page-title">Mesh dispatch<span class="title-period">.</span></h1>
           </div>
-          <p class="intro-note">Private link to your nearby radio.<br />Messages travel over the mesh.</p>
+          <p class="intro-note">Choose LoRa or MQTT.<br />MQTT works without a nearby radio.</p>
         </section>
 
         <section class="sensor-dashboard" aria-labelledby="sensor-heading">
@@ -49,19 +50,42 @@
           <div class="sensor-updated" id="sensor-updated">Waiting for first update</div>
         </section>
 
-        <section class="mqtt-panel" aria-labelledby="mqtt-heading">
-          <div class="mqtt-heading">
-            <div>
-              <p class="eyebrow">MESHTASTIC PUBLIC BROKER</p>
-              <h2 id="mqtt-heading">MQTT traffic</h2>
-            </div>
-            <span class="mqtt-status" id="mqtt-status" role="status">Not configured</span>
+        <section class="transport-control" aria-label="Messaging transport">
+          <div>
+            <p class="eyebrow">TRANSPORT</p>
+            <h2>Messaging mode</h2>
           </div>
-          <div class="mqtt-log" id="mqtt-log" role="log" aria-live="polite" aria-relevant="additions">
-            <p class="mqtt-empty" id="mqtt-empty">Configure a Python bridge and MQTT topic to receive broker traffic.</p>
+          <div class="mode-switch" role="group" aria-label="Select messaging mode">
+            <button class="mode-button selected" id="mode-radio" type="button" aria-pressed="true">LoRa</button>
+            <button class="mode-button" id="mode-mqtt" type="button" aria-pressed="false">MQTT</button>
           </div>
         </section>
 
+        <section class="mqtt-panel" id="mqtt-mode-view" aria-labelledby="mqtt-heading" hidden>
+          <div class="mqtt-heading">
+            <div>
+              <p class="eyebrow">MESHTASTIC PUBLIC BROKER · SENG3240</p>
+              <h2 id="mqtt-heading">MQTT messages</h2>
+            </div>
+            <span class="mqtt-status" id="mqtt-status" role="status">Not configured</span>
+          </div>
+          <div class="mqtt-channel-summary">
+            <code>msh/US/2/e/SENG3240/+</code>
+            <button class="button button-muted" id="mqtt-change-key" type="button">Change saved key</button>
+          </div>
+          <div class="mqtt-log" id="mqtt-log" role="log" aria-live="polite" aria-relevant="additions">
+            <p class="mqtt-empty" id="mqtt-empty">Messages from SENG3240 will appear here when MQTT connects.</p>
+          </div>
+          <div class="mqtt-composer">
+            <label for="mqtt-message">Message to SENG3240</label>
+            <div class="mqtt-compose-row">
+              <input id="mqtt-message" type="text" maxlength="233" autocomplete="off" placeholder="Type a message" />
+              <button class="button button-accent" id="mqtt-send" type="button" disabled>Send via MQTT <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+        </section>
+
+        <div id="lora-mode-view">
         <section class="radio-strip" aria-label="Radio connection">
           <div class="radio-identity">
             <div class="radio-glyph" aria-hidden="true">
@@ -113,9 +137,24 @@
             </div>
           </section>
         </div>
+        </div>
       </main>
 
-      <footer class="footer"><span>SENSOR API / MQTT + BLE</span><span id="footer-node">RADIO ID --</span><span>BLE <b>●</b> READY</span></footer>
+      <footer class="footer"><span>SENSOR API / MQTT + BLE</span><span id="footer-node">RADIO ID --</span><span>MODE <b id="footer-transport">LoRa</b></span></footer>
+      <dialog class="mqtt-key-dialog" id="mqtt-key-dialog" aria-labelledby="mqtt-key-title">
+        <form id="mqtt-key-form">
+          <p class="eyebrow">BROWSER-ONLY SETUP</p>
+          <h2 id="mqtt-key-title">Save the SENG3240 channel key</h2>
+          <p>The key is saved in this browser’s local storage, not in the public app source. Local storage is not a secure vault.</p>
+          <label for="mqtt-key-input">Channel key (Base64)</label>
+          <input id="mqtt-key-input" type="password" autocomplete="new-password" required />
+          <p class="mqtt-key-error" id="mqtt-key-error" role="alert"></p>
+          <div class="mqtt-key-actions">
+            <button class="button button-muted" id="mqtt-key-cancel" type="button">Cancel</button>
+            <button class="button button-dark" type="submit">Save and connect</button>
+          </div>
+        </form>
+      </dialog>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
   </body>

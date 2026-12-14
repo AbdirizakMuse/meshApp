@@ -1,6 +1,19 @@
+import {
+  connectMeshtasticMqtt,
+  disconnectMeshtasticMqtt,
+  publishMeshtasticText,
+  validateChannelKey,
+} from "./mqtt.js";
+
 const HARDCODED_MESSAGE = "Checking in from Mesh Dispatch.";
 const SENSOR_API_URL = "https://nodered.nicktorstenson.com/sensor-api";
 const SENSOR_POLL_INTERVAL = 30_000;
+const MQTT_ROOT_TOPIC = "msh/US";
+const MQTT_CHANNEL = "SENG3240";
+const MQTT_KEY_STORAGE = "mesh-dispatch-mqtt-channel-key";
+const MQTT_MODE_STORAGE = "mesh-dispatch-transport-mode";
+const MQTT_USERNAME = "meshdev";
+const MQTT_PASSWORD = "large4cats";
 const SENSOR_FIELDS = [
   ["verification_key", "Verification key", "Christian"],
   ["ambient_temperature", "Ambient temperature", "Brandon"],
@@ -35,13 +48,26 @@ const elements = {
   send: document.querySelector("#send-button"),
   clear: document.querySelector("#clear-button"),
   footerNode: document.querySelector("#footer-node"),
+  footerTransport: document.querySelector("#footer-transport"),
   toast: document.querySelector("#toast"),
   sensorGrid: document.querySelector("#sensor-grid"),
   sensorApiStatus: document.querySelector("#sensor-api-status"),
   sensorRefresh: document.querySelector("#sensor-refresh"),
   sensorUpdated: document.querySelector("#sensor-updated"),
+  modeRadio: document.querySelector("#mode-radio"),
+  modeMqtt: document.querySelector("#mode-mqtt"),
+  radioView: document.querySelector("#lora-mode-view"),
+  mqttView: document.querySelector("#mqtt-mode-view"),
   mqttStatus: document.querySelector("#mqtt-status"),
   mqttLog: document.querySelector("#mqtt-log"),
+  mqttMessage: document.querySelector("#mqtt-message"),
+  mqttSend: document.querySelector("#mqtt-send"),
+  mqttChangeKey: document.querySelector("#mqtt-change-key"),
+  mqttKeyDialog: document.querySelector("#mqtt-key-dialog"),
+  mqttKeyForm: document.querySelector("#mqtt-key-form"),
+  mqttKeyInput: document.querySelector("#mqtt-key-input"),
+  mqttKeyError: document.querySelector("#mqtt-key-error"),
+  mqttKeyCancel: document.querySelector("#mqtt-key-cancel"),
 };
 
 let channels = [];
@@ -51,8 +77,10 @@ let socket = null;
 let receivedCount = 0;
 let toastTimer;
 let sensorRequestActive = false;
-let mqttSocket = null;
-let mqttReconnectTimer;
+let mqttController = null;
+let mqttStatus = "Not configured";
+let transportMode = "radio";
+let mqttKeyDialogHasSavedKey = false;
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
@@ -161,32 +189,27 @@ async function refreshSensors() {
 }
 
 function renderMqttStatus(status) {
+  mqttStatus = status;
   elements.mqttStatus.textContent = status;
   elements.mqttStatus.classList.toggle("connected", status === "Connected");
+  updateConnectionIndicator();
+  updateSendButton();
 }
 
-function addMqttEvent(event) {
-  if (event.type === "status") {
-    renderMqttStatus(event.connected ? "Connected" : event.status || "Disconnected");
-    return;
-  }
-  if (event.type !== "mqtt") return;
-
+function addMqttLogEntry({ topic, sender, text, receivedAt }) {
   document.querySelector("#mqtt-empty")?.remove();
   const entry = document.createElement("article");
   entry.className = "mqtt-entry";
   const heading = document.createElement("div");
   heading.className = "mqtt-entry-heading";
-  const topic = document.createElement("code");
-  topic.textContent = event.topic;
+  const topicLabel = document.createElement("code");
+  topicLabel.textContent = topic;
   const time = document.createElement("time");
-  time.textContent = new Date(event.received_at).toLocaleTimeString();
-  heading.append(topic, time);
+  time.textContent = new Date(receivedAt).toLocaleTimeString();
+  heading.append(topicLabel, time);
 
   const payload = document.createElement("pre");
-  payload.textContent = typeof event.payload === "string"
-    ? event.payload
-    : JSON.stringify(event.payload, null, 2);
+  payload.textContent = sender ? `${sender}: ${text}` : text;
   entry.append(heading, payload);
   elements.mqttLog.prepend(entry);
   while (elements.mqttLog.children.length > 20) {
@@ -194,60 +217,126 @@ function addMqttEvent(event) {
   }
 }
 
-function openMqttEventStream() {
-  const bridgeUrl = window.MESH_MQTT_BRIDGE_URL;
-  if (!bridgeUrl) {
-    renderMqttStatus("Bridge not configured");
+function connectMqtt() {
+  if (mqttController) return;
+  let key;
+  try {
+    key = localStorage.getItem(MQTT_KEY_STORAGE);
+  } catch (error) {
+    renderMqttStatus("Browser storage unavailable");
+    showToast(`Could not read the saved channel key: ${error.message}`);
+    return;
+  }
+  if (!key) {
+    renderMqttStatus("Channel key required");
+    openMqttKeyDialog(false);
+    return;
+  }
+  if (!window.MESH_MQTT_WS_URL) {
+    renderMqttStatus("Worker not configured");
+    showToast("Deploy this app's Cloudflare Worker and set its WSS URL in assets/config.js.");
     return;
   }
 
-  let base;
   try {
-    base = new URL(bridgeUrl);
-  } catch {
-    renderMqttStatus("Invalid bridge URL");
-    return;
-  }
-  if (base.protocol !== "http:" && base.protocol !== "https:") {
-    renderMqttStatus("Invalid bridge URL");
-    return;
-  }
-  const scheme = base.protocol === "https:" ? "wss:" : "ws:";
-  try {
-    mqttSocket = new WebSocket(`${scheme}//${base.host}/api/mqtt/events`);
+    mqttController = connectMeshtasticMqtt({
+      url: window.MESH_MQTT_WS_URL,
+      root: MQTT_ROOT_TOPIC,
+      channel: MQTT_CHANNEL,
+      key,
+      username: MQTT_USERNAME,
+      password: MQTT_PASSWORD,
+    }, {
+      onStatus: renderMqttStatus,
+      onError: (message) => {
+        addMqttLogEntry({ topic: "MQTT", text: message, receivedAt: new Date().toISOString() });
+        showToast(message);
+      },
+      onInfo: (message) => {
+        addMqttLogEntry({ topic: "MQTT", text: message, receivedAt: new Date().toISOString() });
+      },
+      onMessage: addMqttLogEntry,
+    });
+    elements.footerNode.textContent = `MQTT / ${mqttController.nodeId}`;
   } catch (error) {
     renderMqttStatus("Connection error");
-    console.error("Could not connect to MQTT bridge:", error);
+    showToast(error.message);
+  }
+}
+
+function disconnectMqtt() {
+  disconnectMeshtasticMqtt(mqttController);
+  mqttController = null;
+  if (transportMode === "mqtt") elements.footerNode.textContent = "MQTT NODE --";
+  renderMqttStatus(window.MESH_MQTT_WS_URL ? "Disconnected" : "Worker not configured");
+}
+
+function openMqttKeyDialog(hasSavedKey) {
+  mqttKeyDialogHasSavedKey = hasSavedKey;
+  elements.mqttKeyInput.value = "";
+  elements.mqttKeyError.textContent = "";
+  elements.mqttKeyDialog.showModal();
+}
+
+function setTransportMode(mode, persist = true) {
+  if (mode !== "radio" && mode !== "mqtt") return;
+  if (transportMode !== mode && mode === "radio" && mqttController) {
+    disconnectMqtt();
+  }
+
+  transportMode = mode;
+  elements.modeRadio.classList.toggle("selected", mode === "radio");
+  elements.modeRadio.setAttribute("aria-pressed", String(mode === "radio"));
+  elements.modeMqtt.classList.toggle("selected", mode === "mqtt");
+  elements.modeMqtt.setAttribute("aria-pressed", String(mode === "mqtt"));
+  elements.radioView.hidden = mode !== "radio";
+  elements.mqttView.hidden = mode !== "mqtt";
+  elements.footerTransport.textContent = mode === "mqtt" ? "MQTT" : "LoRa";
+  elements.footerNode.textContent = mode === "radio"
+    ? radio?.node_num ? `NODE / ${radio.node_num}` : "RADIO ID --"
+    : mqttController ? `MQTT / ${mqttController.nodeId}` : "MQTT NODE --";
+
+  if (persist) {
+    try {
+      localStorage.setItem(MQTT_MODE_STORAGE, mode);
+    } catch (error) {
+      showToast(`Could not remember the messaging mode: ${error.message}`);
+    }
+  }
+
+  updateConnectionIndicator();
+  updateSendButton();
+  if (mode === "mqtt" && !mqttController) connectMqtt();
+}
+
+function updateConnectionIndicator() {
+  if (transportMode === "mqtt") {
+    elements.status.textContent = `MQTT · ${mqttStatus}`;
+    elements.statusDot.classList.toggle("connected", mqttStatus === "Connected");
     return;
   }
-  renderMqttStatus("Connecting…");
-  mqttSocket.addEventListener("message", (event) => {
-    try {
-      addMqttEvent(JSON.parse(event.data));
-    } catch (error) {
-      console.error("Invalid MQTT bridge event:", error);
-    }
-  });
-  mqttSocket.addEventListener("close", () => {
-    renderMqttStatus("Disconnected");
-    clearTimeout(mqttReconnectTimer);
-    mqttReconnectTimer = setTimeout(openMqttEventStream, 3000);
-  });
-  mqttSocket.addEventListener("error", () => {
-    renderMqttStatus("Connection error");
-    mqttSocket.close();
-  });
+  const connected = Boolean(radio);
+  elements.status.textContent = connected ? "LoRa · Connected" : "LoRa · Not connected";
+  elements.statusDot.classList.toggle("connected", connected);
+}
+
+function updateSendButton() {
+  const radioReady = Boolean(radio && selectedChannel !== null);
+  const mqttReady = Boolean(mqttController?.client.connected);
+  elements.send.disabled = transportMode !== "radio" || !radioReady;
+  elements.mqttSend.disabled = transportMode !== "mqtt"
+    || !mqttReady
+    || !elements.mqttMessage.value.trim();
 }
 
 function setConnected(connected) {
-  elements.statusDot.classList.toggle("connected", connected);
-  elements.status.textContent = connected ? "Connected" : "Not connected";
   elements.scan.disabled = connected;
   elements.deviceSelect.disabled = connected;
   elements.connect.hidden = connected;
   elements.disconnect.hidden = !connected;
-  elements.send.disabled = !connected || selectedChannel === null;
   elements.selectionLight.classList.toggle("active", selectedChannel !== null);
+  updateConnectionIndicator();
+  updateSendButton();
 }
 
 function renderChannels() {
@@ -279,7 +368,7 @@ function selectChannel(index) {
   const name = channel?.name || `Channel ${index}`;
   elements.selectionCopy.textContent = `Selected: ${name}`;
   elements.logChannel.textContent = name;
-  elements.send.disabled = !radio;
+  updateSendButton();
   renderChannels();
   filterLog();
 }
@@ -420,7 +509,7 @@ async function disconnectRadio() {
 }
 
 async function sendMessage() {
-  if (!radio || selectedChannel === null) return;
+  if (transportMode !== "radio" || !radio || selectedChannel === null) return;
   elements.send.disabled = true;
   elements.send.innerHTML = "<span>Sending…</span>";
   try {
@@ -428,15 +517,41 @@ async function sendMessage() {
       method: "POST",
       body: JSON.stringify({ channel_index: selectedChannel }),
     });
-    showToast(`Sent to ${channels.find((channel) => channel.index === selectedChannel)?.name}.`);
+    showToast("Sent via LoRa.");
   } catch (error) {
     showToast(error.message);
   } finally {
     elements.send.innerHTML = '<span>Send message</span><span class="send-arrow" aria-hidden="true">↗</span>';
-    elements.send.disabled = !radio || selectedChannel === null;
+    updateSendButton();
   }
 }
 
+async function sendMqttMessage() {
+  const text = elements.mqttMessage.value.trim();
+  if (transportMode !== "mqtt" || !text || !mqttController?.client.connected) return;
+  if (new TextEncoder().encode(text).length > 233) {
+    showToast("Meshtastic messages are limited to 233 UTF-8 bytes.");
+    return;
+  }
+
+  elements.mqttSend.disabled = true;
+  try {
+    await publishMeshtasticText(mqttController, text);
+    const topic = `${mqttController.config.root}/2/e/${mqttController.config.channel}/${mqttController.nodeId}`;
+    addMqttLogEntry({
+      topic,
+      sender: mqttController.nodeId,
+      text,
+      receivedAt: new Date().toISOString(),
+    });
+    elements.mqttMessage.value = "";
+    showToast("Sent via MQTT.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    updateSendButton();
+  }
+}
 elements.deviceSelect.addEventListener("change", () => {
   elements.connect.disabled = !elements.deviceSelect.value;
 });
@@ -444,6 +559,55 @@ elements.scan.addEventListener("click", scanRadios);
 elements.connect.addEventListener("click", connectRadio);
 elements.disconnect.addEventListener("click", disconnectRadio);
 elements.send.addEventListener("click", sendMessage);
+elements.modeRadio.addEventListener("click", () => setTransportMode("radio"));
+elements.modeMqtt.addEventListener("click", () => setTransportMode("mqtt"));
+elements.mqttSend.addEventListener("click", sendMqttMessage);
+elements.mqttMessage.addEventListener("input", updateSendButton);
+elements.mqttMessage.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) sendMqttMessage();
+});
+elements.mqttChangeKey.addEventListener("click", () => {
+  let hasSavedKey;
+  try {
+    hasSavedKey = Boolean(localStorage.getItem(MQTT_KEY_STORAGE));
+  } catch (error) {
+    showToast(`Could not read the saved channel key: ${error.message}`);
+    return;
+  }
+  if (mqttController) disconnectMqtt();
+  openMqttKeyDialog(hasSavedKey);
+});
+elements.mqttKeyForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const key = elements.mqttKeyInput.value.trim();
+  try {
+    validateChannelKey(key);
+  } catch (error) {
+    elements.mqttKeyError.textContent = error.message;
+    return;
+  }
+  try {
+    localStorage.setItem(MQTT_KEY_STORAGE, key);
+  } catch (error) {
+    elements.mqttKeyError.textContent = `Could not save the key in this browser: ${error.message}`;
+    return;
+  }
+  elements.mqttKeyDialog.close();
+  elements.mqttKeyInput.value = "";
+  if (transportMode === "mqtt") connectMqtt();
+});
+elements.mqttKeyCancel.addEventListener("click", () => {
+  elements.mqttKeyDialog.close();
+  elements.mqttKeyInput.value = "";
+  if (transportMode === "mqtt") {
+    if (mqttKeyDialogHasSavedKey) connectMqtt();
+    else setTransportMode("radio");
+  }
+});
+elements.mqttKeyDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  elements.mqttKeyCancel.click();
+});
 elements.clear.addEventListener("click", () => {
   elements.log.replaceChildren();
   receivedCount = 0;
@@ -455,4 +619,11 @@ setConnected(false);
 renderSensors({});
 refreshSensors();
 setInterval(refreshSensors, SENSOR_POLL_INTERVAL);
-openMqttEventStream();
+renderMqttStatus(window.MESH_MQTT_WS_URL ? "Disconnected" : "Worker not configured");
+let savedMode = "radio";
+try {
+  savedMode = localStorage.getItem(MQTT_MODE_STORAGE) === "mqtt" ? "mqtt" : "radio";
+} catch (error) {
+  console.warn("Could not read the saved messaging mode:", error);
+}
+setTransportMode(savedMode, false);
