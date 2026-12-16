@@ -7,7 +7,7 @@ import {
 import { MeshDevice, Types } from "https://esm.sh/@meshtastic/core@2.6.7?bundle";
 import { TransportWebBluetooth } from "https://esm.sh/@meshtastic/transport-web-bluetooth@0.1.5?bundle";
 
-const HARDCODED_MESSAGE = "Checking in from Mesh Dispatch.";
+const MAX_MESSAGE_BYTES = 233;
 const MESHTASTIC_SERVICE_UUID = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
 const RADIO_CONFIG_TIMEOUT = 15_000;
 const SENSOR_API_URL = "https://nodered.nicktorstenson.com/sensor-api";
@@ -50,6 +50,8 @@ const elements = {
   log: document.querySelector("#message-log"),
   messageCount: document.querySelector("#message-count"),
   send: document.querySelector("#send-button"),
+  radioMessage: document.querySelector("#radio-message"),
+  radioMessageBytes: document.querySelector("#radio-message-bytes"),
   clear: document.querySelector("#clear-button"),
   footerNode: document.querySelector("#footer-node"),
   footerTransport: document.querySelector("#footer-transport"),
@@ -320,7 +322,14 @@ function updateConnectionIndicator() {
 function updateSendButton() {
   const radioReady = Boolean(radio && selectedChannel !== null);
   const mqttReady = Boolean(mqttController?.client.connected);
-  elements.send.disabled = transportMode !== "radio" || !radioReady;
+  const radioText = elements.radioMessage.value;
+  const radioMessageBytes = new TextEncoder().encode(radioText).length;
+  elements.radioMessageBytes.textContent = `${radioMessageBytes} / ${MAX_MESSAGE_BYTES} bytes`;
+  elements.radioMessageBytes.classList.toggle("over-limit", radioMessageBytes > MAX_MESSAGE_BYTES);
+  elements.send.disabled = transportMode !== "radio"
+    || !radioReady
+    || !radioText.trim()
+    || radioMessageBytes > MAX_MESSAGE_BYTES;
   elements.mqttSend.disabled = transportMode !== "mqtt"
     || !mqttReady
     || !elements.mqttMessage.value.trim();
@@ -600,16 +609,26 @@ function resetRadioState() {
 }
 
 async function sendMessage() {
+  const text = elements.radioMessage.value;
   if (transportMode !== "radio" || !radio || selectedChannel === null) return;
+  if (!text.trim()) {
+    showToast("Enter a message first.");
+    return;
+  }
+  if (new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES) {
+    showToast(`Meshtastic messages are limited to ${MAX_MESSAGE_BYTES} UTF-8 bytes.`);
+    return;
+  }
   elements.send.disabled = true;
   elements.send.innerHTML = "<span>Sending…</span>";
   try {
-    await radio.sendText(HARDCODED_MESSAGE, "broadcast", true, selectedChannel);
+    await radio.sendText(text, "broadcast", true, selectedChannel);
+    elements.radioMessage.value = "";
     showToast("Sent via LoRa.");
   } catch (error) {
     showToast(error.message);
   } finally {
-    elements.send.innerHTML = '<span>Send message</span><span class="send-arrow" aria-hidden="true">↗</span>';
+    elements.send.innerHTML = '<span>Send via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span>';
     updateSendButton();
   }
 }
@@ -617,8 +636,8 @@ async function sendMessage() {
 async function sendMqttMessage() {
   const text = elements.mqttMessage.value.trim();
   if (transportMode !== "mqtt" || !text || !mqttController?.client.connected) return;
-  if (new TextEncoder().encode(text).length > 233) {
-    showToast("Meshtastic messages are limited to 233 UTF-8 bytes.");
+  if (new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES) {
+    showToast(`Meshtastic messages are limited to ${MAX_MESSAGE_BYTES} UTF-8 bytes.`);
     return;
   }
 
@@ -647,6 +666,10 @@ elements.scan.addEventListener("click", scanRadios);
 elements.connect.addEventListener("click", connectRadio);
 elements.disconnect.addEventListener("click", disconnectRadio);
 elements.send.addEventListener("click", sendMessage);
+elements.radioMessage.addEventListener("input", updateSendButton);
+elements.radioMessage.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) sendMessage();
+});
 elements.modeRadio.addEventListener("click", () => setTransportMode("radio"));
 elements.modeMqtt.addEventListener("click", () => setTransportMode("mqtt"));
 elements.mqttSend.addEventListener("click", sendMqttMessage);

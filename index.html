@@ -8,10 +8,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="assets/styles.css?v=4" />
+    <link rel="stylesheet" href="assets/styles.css?v=5" />
     <script src="assets/config.js?v=2"></script>
     <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
-    <script type="module" src="assets/app.js?v=4"></script>
+    <script type="module" src="assets/app.js?v=5"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -132,8 +132,14 @@
               <div class="empty-state log-empty"><span class="empty-orbit" aria-hidden="true"><i></i></span><p>Waiting for channel traffic</p><span>Received messages will appear here.</span></div>
             </div>
             <div class="send-bar">
-              <div class="send-preview"><span class="send-symbol" aria-hidden="true">↗</span><div><span class="field-label">FIXED MESSAGE</span><strong>Checking in from Mesh Dispatch.</strong></div></div>
-              <button class="button button-accent" id="send-button" type="button" disabled><span>Send message</span><span class="send-arrow" aria-hidden="true">↗</span></button>
+              <div class="send-composer">
+                <label for="radio-message">Message to selected channel</label>
+                <div class="send-compose-row">
+                  <input id="radio-message" type="text" autocomplete="off" placeholder="Type a message" />
+                  <span class="message-byte-count" id="radio-message-bytes">0 / 233 bytes</span>
+                </div>
+              </div>
+              <button class="button button-accent" id="send-button" type="button" disabled><span>Send via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span></button>
             </div>
           </section>
         </div>

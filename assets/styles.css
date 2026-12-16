@@ -145,10 +145,12 @@ h2 { margin: 6px 0 0; font-size: 16px; font-weight: 700; letter-spacing: 0; }
 .log-sender { color: #567314; font: 10px var(--mono); }
 .log-text { margin-top: 5px; overflow-wrap: anywhere; color: #344139; font-size: 11px; line-height: 1.6; }
 .send-bar { min-height: 74px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fbfcf9; border-top: 1px solid #edf0e9; border-radius: 0 0 8px 8px; }
-.send-preview { display: flex; gap: 11px; align-items: center; min-width: 0; }
-.send-symbol { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; color: #465e15; background: #edf5d8; border-radius: 5px; font-size: 15px; }
-.send-preview .field-label { display: block; font-size: 8px; }
-.send-preview strong { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #47534b; font-size: 10px; font-weight: 600; }
+.send-composer { flex: 1; min-width: 0; }
+.send-composer label { display: block; margin-bottom: 6px; color: #78827b; font: 8px var(--mono); text-transform: uppercase; }
+.send-compose-row { display: flex; align-items: center; gap: 8px; }
+.send-compose-row input { width: 100%; min-width: 0; height: 38px; padding: 0 10px; color: var(--ink); background: #f8f9f5; border: 1px solid var(--line); border-radius: 5px; font: 11px var(--sans); }
+.message-byte-count { flex: 0 0 auto; color: #78827b; font: 8px var(--mono); white-space: nowrap; }
+.message-byte-count.over-limit { color: #a64e37; }
 .button-accent { min-width: 133px; color: #28351c; background: var(--green); }
 .button-accent:hover:not(:disabled) { background: #b6df2f; }
 .send-arrow { font-size: 15px; }
@@ -188,6 +190,7 @@ h2 { margin: 6px 0 0; font-size: 16px; font-weight: 700; letter-spacing: 0; }
   .message-log { min-height: 245px; }
   .log-empty { padding: 62px 10px; }
   .send-bar { align-items: stretch; flex-direction: column; }
+  .send-composer { width: 100%; }
   .button-accent { width: 100%; }
   .footer { padding: 0 16px; font-size: 8px; }
   .dashboard-heading, .mqtt-heading { padding: 15px; }
