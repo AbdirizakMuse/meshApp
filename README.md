@@ -1,6 +1,6 @@
 # Mesh Dispatch
 
-A browser dashboard for sensor readings, Meshtastic MQTT traffic, and a nearby Meshtastic radio over Bluetooth LE.
+A browser dashboard for sensor readings, Meshtastic MQTT traffic, and direct Bluetooth LE connections to nearby Meshtastic radios.
 
 ## MQTT on GitHub Pages
 
@@ -8,7 +8,9 @@ The browser uses MQTT.js over secure WebSockets and the existing class bridge at
 
 ### Connect from the dashboard
 
-Use the **LoRa / MQTT** toggle to select a transport. LoRa mode uses the nearby Bluetooth radio and its selected channel. MQTT mode needs no radio and automatically connects to the fixed `SENG3240` channel when its saved key is available; the choice is remembered in this browser.
+Use the **LoRa / MQTT** toggle to select a transport. In LoRa mode, **Find radio** opens the browser's Bluetooth device picker; select a Meshtastic radio, then choose **Connect**. The browser communicates directly with the radio, loads its enabled channels, and can send and receive messages without a companion server. MQTT mode needs no radio and automatically connects to the fixed `SENG3240` channel when its saved key is available; the choice is remembered in this browser.
+
+Direct LoRa access uses the official Meshtastic JavaScript client packages [`@meshtastic/core`](https://www.npmjs.com/package/@meshtastic/core) and [`@meshtastic/transport-web-bluetooth`](https://www.npmjs.com/package/@meshtastic/transport-web-bluetooth), loaded from esm.sh. Both are GPL-3.0-only. Bluetooth access requires a secure context (HTTPS or localhost) and a browser with Web Bluetooth support; Chrome or Edge desktop is recommended. The browser prompts for a radio on every new selection.
 
 On the first MQTT setup, enter the channel's Base64 PSK once. It is saved in this browser's local storage so later visits can connect automatically. Local storage is not a secure vault; the key is not committed to the repository, but scripts running on this site can access it. The MQTT client uses username `meshdev`, password `large4cats`, and root topic `msh/US`; it subscribes to `msh/US/2/e/SENG3240/+`, decodes encrypted text packets in the browser, and publishes to `msh/US/2/e/SENG3240/<browser node ID>`. The bridge relays MQTT bytes, so do not use private broker credentials.
 
@@ -22,13 +24,4 @@ The dashboard fetches the Node-RED sensor API directly from the browser and refr
 
 ## Run locally
 
-Requirements: Python 3.10 or newer, Bluetooth LE support, and a Meshtastic radio with Bluetooth enabled.
-
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-py server.py
-```
-
-Open <http://127.0.0.1:8765>. Use **Scan radios**, choose a Meshtastic device, and connect. The Python companion uses the official Meshtastic client for BLE, encryption, and radio message handling. MQTT connects directly from the browser through the existing WebSocket bridge.
+This is a static web app; there is no Python companion server. Deploy the files to HTTPS hosting (including GitHub Pages), or serve them from a local static web server on `localhost`. Open the site in a supported browser and use **Find radio** to select a nearby Meshtastic device. MQTT connects directly from the browser through the existing WebSocket bridge.

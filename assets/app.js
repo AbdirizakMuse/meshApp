@@ -4,8 +4,11 @@ import {
   publishMeshtasticText,
   validateChannelKey,
 } from "./mqtt.js";
+import { MeshDevice, Types } from "https://esm.sh/@meshtastic/core@2.6.7?bundle";
+import { TransportWebBluetooth } from "https://esm.sh/@meshtastic/transport-web-bluetooth@0.1.5?bundle";
 
 const HARDCODED_MESSAGE = "Checking in from Mesh Dispatch.";
+const MESHTASTIC_SERVICE_UUID = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
 const SENSOR_API_URL = "https://nodered.nicktorstenson.com/sensor-api";
 const SENSOR_POLL_INTERVAL = 30_000;
 const MQTT_ROOT_TOPIC = "msh/US";
@@ -73,7 +76,9 @@ const elements = {
 let channels = [];
 let selectedChannel = null;
 let radio = null;
-let socket = null;
+let bluetoothDevice = null;
+let radioNodeNum = "";
+let knownNodes = new Map();
 let receivedCount = 0;
 let toastTimer;
 let sensorRequestActive = false;
@@ -81,16 +86,6 @@ let mqttController = null;
 let mqttStatus = "Not configured";
 let transportMode = "radio";
 let mqttKeyDialogHasSavedKey = false;
-
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
-  return data;
-}
 
 function showToast(message) {
   elements.toast.textContent = message;
@@ -293,7 +288,7 @@ function setTransportMode(mode, persist = true) {
   elements.mqttView.hidden = mode !== "mqtt";
   elements.footerTransport.textContent = mode === "mqtt" ? "MQTT" : "LoRa";
   elements.footerNode.textContent = mode === "radio"
-    ? radio?.node_num ? `NODE / ${radio.node_num}` : "RADIO ID --"
+    ? radioNodeNum ? `NODE / ${radioNodeNum}` : "RADIO ID --"
     : mqttController ? `MQTT / ${mqttController.nodeId}` : "MQTT NODE --";
 
   if (persist) {
@@ -417,95 +412,147 @@ function addMessage(message) {
   }
 }
 
-function openEventStream() {
-  socket?.close();
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${scheme}//${location.host}/api/events`);
-  socket.addEventListener("message", (event) => {
-    const payload = JSON.parse(event.data);
-    if (payload.type === "message") addMessage(payload);
-  });
-  socket.addEventListener("close", () => {
-    if (radio) setTimeout(openEventStream, 1500);
-  });
-}
-
 async function scanRadios() {
   elements.scan.disabled = true;
-  elements.scan.innerHTML = '<span class="scan-icon" aria-hidden="true">↻</span> Scanning…';
+  elements.scan.innerHTML = '<span class="scan-icon" aria-hidden="true">↻</span> Choose radio…';
   try {
-    const devices = await request("/api/devices");
-    elements.deviceSelect.replaceChildren();
-    if (!devices.length) {
-      elements.deviceSelect.add(new Option("No Meshtastic radios found", ""));
-      showToast("No Meshtastic BLE radios found nearby.");
-    } else {
-      elements.deviceSelect.add(new Option("Select a radio", ""));
-      for (const device of devices) {
-        elements.deviceSelect.add(new Option(`${device.name}  ·  ${device.address}`, device.address));
-      }
-      showToast(`${devices.length} radio${devices.length === 1 ? "" : "s"} found.`);
+    if (!window.isSecureContext || !navigator.bluetooth) {
+      throw new Error("Bluetooth access requires Chrome or Edge on HTTPS (or localhost).");
     }
+
+    bluetoothDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [MESHTASTIC_SERVICE_UUID] }],
+    });
+    elements.deviceSelect.replaceChildren();
+    elements.deviceSelect.add(new Option(bluetoothDevice.name || "Meshtastic radio", bluetoothDevice.id));
     elements.deviceSelect.disabled = false;
-    elements.connect.disabled = devices.length === 0;
+    elements.connect.disabled = false;
+    showToast("Radio selected. Connect when ready.");
   } catch (error) {
     showToast(error.message);
   } finally {
     elements.scan.disabled = false;
-    elements.scan.innerHTML = '<span class="scan-icon" aria-hidden="true">↻</span> Scan radios';
+    elements.scan.innerHTML = '<span class="scan-icon" aria-hidden="true">↻</span> Find radio';
   }
 }
 
 async function connectRadio() {
-  const address = elements.deviceSelect.value;
-  if (!address) return showToast("Choose a radio first.");
+  if (!bluetoothDevice) return showToast("Choose a radio first.");
   elements.connect.disabled = true;
   elements.connect.textContent = "Connecting…";
   try {
-    const result = await request("/api/connect", {
-      method: "POST",
-      body: JSON.stringify({ address }),
+    const transport = await TransportWebBluetooth.createFromDevice(bluetoothDevice);
+    const device = new MeshDevice(transport);
+    radio = device;
+    channels = [];
+    selectedChannel = null;
+    knownNodes = new Map();
+    radioNodeNum = "";
+    elements.radioName.textContent = bluetoothDevice.name || "Meshtastic radio";
+    elements.radioMeta.textContent = "Connected · loading channels";
+    elements.footerNode.textContent = "RADIO CONNECTED";
+    elements.selectionCopy.textContent = "Loading channels…";
+    elements.logChannel.textContent = "Loading channels…";
+
+    device.events.onChannelPacket.subscribe((channel) => {
+      const activeChannels = channels.filter((item) => item.index !== channel.index);
+      if (channel.role !== 0) {
+        activeChannels.push({
+          index: channel.index,
+          name: channel.settings?.name || (channel.index === 0 ? "Primary" : `Channel ${channel.index}`),
+        });
+      }
+      channels = activeChannels.sort((left, right) => left.index - right.index);
+      if (!channels.some((item) => item.index === selectedChannel)) {
+        selectedChannel = channels[0]?.index ?? null;
+      }
+      if (selectedChannel === null) {
+        elements.selectionCopy.textContent = "No channel selected";
+        elements.logChannel.textContent = "No channel";
+      } else {
+        const selected = channels.find((item) => item.index === selectedChannel);
+        elements.selectionCopy.textContent = `Selected: ${selected.name}`;
+        elements.logChannel.textContent = selected.name;
+      }
+      renderChannels();
+      updateSendButton();
     });
-    radio = result;
-    channels = result.channels;
-    selectedChannel = channels[0]?.index ?? null;
-    elements.radioName.textContent = elements.deviceSelect.selectedOptions[0]?.textContent.split("  ·")[0] || result.device_name;
-    elements.radioMeta.textContent = `${channels.length} enabled channel${channels.length === 1 ? "" : "s"} · Bluetooth LE`;
-    elements.footerNode.textContent = result.node_num ? `NODE / ${result.node_num}` : "RADIO CONNECTED";
-    elements.selectionCopy.textContent = selectedChannel === null ? "No channel selected" : `Selected: ${channels[0].name}`;
-    elements.logChannel.textContent = selectedChannel === null ? "No channel" : channels[0].name;
-    renderChannels();
+    device.events.onMyNodeInfo.subscribe((info) => {
+      radioNodeNum = info.myNodeNum != null ? Number(info.myNodeNum).toString(16) : "";
+      elements.footerNode.textContent = radioNodeNum ? `NODE / ${radioNodeNum}` : "RADIO CONNECTED";
+    });
+    device.events.onDeviceStatus.subscribe((status) => {
+      if (status === Types.DeviceStatusEnum.DeviceConfigured) {
+        elements.radioMeta.textContent = `${channels.length} enabled channel${channels.length === 1 ? "" : "s"} · Bluetooth LE`;
+        showToast("Radio connected. Listening for messages.");
+      }
+    });
+    device.events.onNodeInfoPacket.subscribe((info) => {
+      const user = info.user;
+      if (user?.longName || user?.shortName) {
+        knownNodes.set(Number(info.num), user.longName || user.shortName);
+      }
+    });
+    device.events.onMessagePacket.subscribe((packet) => {
+      const sender = knownNodes.get(Number(packet.from)) || `!${Number(packet.from).toString(16)}`;
+      addMessage({
+        channel_index: packet.channel,
+        text: packet.data,
+        sender,
+        received_at: packet.rxTime instanceof Date ? packet.rxTime.toISOString() : new Date().toISOString(),
+      });
+    });
+
+    bluetoothDevice.addEventListener("gattserverdisconnected", handleRadioDisconnected, { once: true });
     setConnected(true);
-    openEventStream();
-    showToast("Radio connected. Listening for messages.");
+    renderChannels();
+    showToast("Connected to radio. Loading channels…");
+    device.configure().catch((error) => {
+      showToast(`Could not load radio configuration: ${error.message}`);
+    });
   } catch (error) {
+    radio = null;
     showToast(error.message);
   } finally {
-    elements.connect.disabled = !elements.deviceSelect.value;
+    elements.connect.disabled = !bluetoothDevice;
     elements.connect.innerHTML = '<span class="button-dot" aria-hidden="true"></span> Connect';
   }
 }
 
 async function disconnectRadio() {
-  socket?.close();
-  socket = null;
+  const connectedRadio = radio;
+  radio = null;
+  if (bluetoothDevice) {
+    bluetoothDevice.removeEventListener("gattserverdisconnected", handleRadioDisconnected);
+  }
   try {
-    await request("/api/disconnect", { method: "POST" });
+    await connectedRadio?.disconnect();
   } catch (error) {
     showToast(error.message);
   }
+  resetRadioState();
+  showToast("Radio disconnected.");
+}
+
+function handleRadioDisconnected() {
   radio = null;
+  resetRadioState();
+  showToast("Radio disconnected.");
+}
+
+function resetRadioState() {
   channels = [];
   selectedChannel = null;
+  radioNodeNum = "";
+  knownNodes = new Map();
   elements.radioName.textContent = "No radio selected";
-  elements.radioMeta.textContent = "Scan nearby Meshtastic devices";
+  elements.radioMeta.textContent = "Choose a Meshtastic radio over Bluetooth";
   elements.footerNode.textContent = "RADIO ID --";
   elements.selectionCopy.textContent = "No channel selected";
   elements.logChannel.textContent = "No channel";
   elements.connect.disabled = !elements.deviceSelect.value;
   renderChannels();
   setConnected(false);
-  showToast("Radio disconnected.");
 }
 
 async function sendMessage() {
@@ -513,10 +560,7 @@ async function sendMessage() {
   elements.send.disabled = true;
   elements.send.innerHTML = "<span>Sending…</span>";
   try {
-    await request("/api/send", {
-      method: "POST",
-      body: JSON.stringify({ channel_index: selectedChannel }),
-    });
+    await radio.sendText(HARDCODED_MESSAGE, "broadcast", true, selectedChannel);
     showToast("Sent via LoRa.");
   } catch (error) {
     showToast(error.message);
@@ -553,7 +597,7 @@ async function sendMqttMessage() {
   }
 }
 elements.deviceSelect.addEventListener("change", () => {
-  elements.connect.disabled = !elements.deviceSelect.value;
+  elements.connect.disabled = !bluetoothDevice;
 });
 elements.scan.addEventListener("click", scanRadios);
 elements.connect.addEventListener("click", connectRadio);

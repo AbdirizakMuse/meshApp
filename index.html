@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/styles.css?v=4" />
     <script src="assets/config.js?v=2"></script>
     <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
-    <script type="module" src="assets/app.js?v=2"></script>
+    <script type="module" src="assets/app.js?v=3"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -32,7 +32,7 @@
             <p class="eyebrow">FIELD MESSAGING / LORA + MQTT</p>
             <h1 id="page-title">Mesh dispatch<span class="title-period">.</span></h1>
           </div>
-          <p class="intro-note">Choose LoRa or MQTT.<br />MQTT works without a nearby radio.</p>
+          <p class="intro-note">LoRa connects to a nearby radio.<br />MQTT works without one.</p>
         </section>
 
         <section class="sensor-dashboard" aria-labelledby="sensor-heading">
@@ -94,15 +94,15 @@
             <div>
               <p class="field-label">ACTIVE RADIO</p>
               <strong id="radio-name">No radio selected</strong>
-              <span class="radio-meta" id="radio-meta">Scan nearby Meshtastic devices</span>
+              <span class="radio-meta" id="radio-meta">Choose a Meshtastic radio over Bluetooth</span>
             </div>
           </div>
           <div class="radio-controls">
             <label class="device-select-wrap" for="device-select">
               <span class="sr-only">Nearby radios</span>
-              <select id="device-select" disabled><option value="">Scan to find radios</option></select>
+              <select id="device-select" disabled><option value="">Choose a radio</option></select>
             </label>
-            <button class="button button-muted" id="scan-button" type="button"><span class="scan-icon" aria-hidden="true">↻</span> Scan radios</button>
+            <button class="button button-muted" id="scan-button" type="button"><span class="scan-icon" aria-hidden="true">↻</span> Find radio</button>
             <button class="button button-dark" id="connect-button" type="button" disabled><span class="button-dot" aria-hidden="true"></span> Connect</button>
             <button class="button button-muted disconnect-button" id="disconnect-button" type="button" hidden>Disconnect</button>
           </div>
