@@ -9,6 +9,7 @@ import { TransportWebBluetooth } from "https://esm.sh/@meshtastic/transport-web-
 
 const HARDCODED_MESSAGE = "Checking in from Mesh Dispatch.";
 const MESHTASTIC_SERVICE_UUID = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
+const RADIO_CONFIG_TIMEOUT = 15_000;
 const SENSOR_API_URL = "https://nodered.nicktorstenson.com/sensor-api";
 const SENSOR_POLL_INTERVAL = 30_000;
 const MQTT_ROOT_TOPIC = "msh/US";
@@ -79,6 +80,7 @@ let radio = null;
 let bluetoothDevice = null;
 let radioNodeNum = "";
 let knownNodes = new Map();
+let radioConfigTimer;
 let receivedCount = 0;
 let toastTimer;
 let sensorRequestActive = false;
@@ -443,18 +445,32 @@ async function connectRadio() {
   try {
     const transport = await TransportWebBluetooth.createFromDevice(bluetoothDevice);
     const device = new MeshDevice(transport);
+    // Avoid tslog's Node-only error inspection breaking browser packet decoding.
+    device.log.settings.minLevel = 5;
     radio = device;
     channels = [];
     selectedChannel = null;
     knownNodes = new Map();
     radioNodeNum = "";
+    let receivedRadioData = false;
+    let receivedChannelPackets = 0;
+    let channelFallbackRequested = false;
     elements.radioName.textContent = bluetoothDevice.name || "Meshtastic radio";
     elements.radioMeta.textContent = "Connected · loading channels";
     elements.footerNode.textContent = "RADIO CONNECTED";
     elements.selectionCopy.textContent = "Loading channels…";
     elements.logChannel.textContent = "Loading channels…";
 
+    device.events.onFromRadio.subscribe(() => {
+      receivedRadioData = true;
+    });
     device.events.onChannelPacket.subscribe((channel) => {
+      receivedChannelPackets += 1;
+      if (receivedChannelPackets === 1 && channelFallbackRequested) {
+        showToast("Radio channels loaded.");
+      }
+      clearTimeout(radioConfigTimer);
+      radioConfigTimer = null;
       const activeChannels = channels.filter((item) => item.index !== channel.index);
       if (channel.role !== 0) {
         activeChannels.push({
@@ -474,6 +490,9 @@ async function connectRadio() {
         elements.selectionCopy.textContent = `Selected: ${selected.name}`;
         elements.logChannel.textContent = selected.name;
       }
+      elements.radioMeta.textContent = channels.length
+        ? `${channels.length} enabled channel${channels.length === 1 ? "" : "s"} · Bluetooth LE`
+        : "No enabled channels · Bluetooth LE";
       renderChannels();
       updateSendButton();
     });
@@ -483,8 +502,19 @@ async function connectRadio() {
     });
     device.events.onDeviceStatus.subscribe((status) => {
       if (status === Types.DeviceStatusEnum.DeviceConfigured) {
-        elements.radioMeta.textContent = `${channels.length} enabled channel${channels.length === 1 ? "" : "s"} · Bluetooth LE`;
-        showToast("Radio connected. Listening for messages.");
+        if (receivedChannelPackets === 0 && !channelFallbackRequested) {
+          channelFallbackRequested = true;
+          elements.radioMeta.textContent = "Radio configured · requesting channels";
+          Promise.all(Array.from({ length: 8 }, (_, index) => device.getChannel(index))).catch((error) => {
+            showToast(`Could not request radio channels: ${error.message}`);
+          });
+          return;
+        }
+        if (receivedChannelPackets > 0) {
+          clearTimeout(radioConfigTimer);
+          radioConfigTimer = null;
+          showToast(channels.length ? "Radio connected. Listening for messages." : "Connected, but the radio has no enabled channels.");
+        }
       }
     });
     device.events.onNodeInfoPacket.subscribe((info) => {
@@ -507,10 +537,22 @@ async function connectRadio() {
     setConnected(true);
     renderChannels();
     showToast("Connected to radio. Loading channels…");
+    radioConfigTimer = setTimeout(() => {
+      radioConfigTimer = null;
+      if (radio !== device || receivedChannelPackets > 0) return;
+      elements.radioMeta.textContent = "Connected · no channel data";
+      elements.selectionCopy.textContent = "Channel data unavailable";
+      elements.logChannel.textContent = "No channel";
+      showToast(receivedRadioData
+        ? "The radio responded but sent no channel data. Disconnect and reconnect to retry."
+        : "Bluetooth connected, but the radio did not respond. Check its BLE connection and reconnect.");
+    }, RADIO_CONFIG_TIMEOUT);
     device.configure().catch((error) => {
       showToast(`Could not load radio configuration: ${error.message}`);
     });
   } catch (error) {
+    clearTimeout(radioConfigTimer);
+    radioConfigTimer = null;
     radio = null;
     showToast(error.message);
   } finally {
@@ -541,6 +583,8 @@ function handleRadioDisconnected() {
 }
 
 function resetRadioState() {
+  clearTimeout(radioConfigTimer);
+  radioConfigTimer = null;
   channels = [];
   selectedChannel = null;
   radioNodeNum = "";
