@@ -144,13 +144,16 @@ h2 { margin: 6px 0 0; font-size: 16px; font-weight: 700; letter-spacing: 0; }
 .log-time { padding-top: 2px; color: #98a19b; font: 9px var(--mono); }
 .log-sender { color: #567314; font: 10px var(--mono); }
 .log-text { margin-top: 5px; overflow-wrap: anywhere; color: #344139; font-size: 11px; line-height: 1.6; }
-.send-bar { min-height: 74px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fbfcf9; border-top: 1px solid #edf0e9; border-radius: 0 0 8px 8px; }
+.send-composers { background: #fbfcf9; border-top: 1px solid #edf0e9; border-radius: 0 0 8px 8px; }
+.send-bar { min-height: 74px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: transparent; }
+.send-bar + .send-bar { border-top: 1px solid #edf0e9; }
 .send-composer { flex: 1; min-width: 0; }
 .send-composer label { display: block; margin-bottom: 6px; color: #78827b; font: 8px var(--mono); text-transform: uppercase; }
 .send-compose-row { display: flex; align-items: center; gap: 8px; }
 .send-compose-row input { width: 100%; min-width: 0; height: 38px; padding: 0 10px; color: var(--ink); background: #f8f9f5; border: 1px solid var(--line); border-radius: 5px; font: 11px var(--sans); }
 .message-byte-count { flex: 0 0 auto; color: #78827b; font: 8px var(--mono); white-space: nowrap; }
 .message-byte-count.over-limit { color: #a64e37; }
+.soil-humidity-help { display: block; margin-top: 5px; color: #849087; font-size: 9px; }
 .button-accent { min-width: 133px; color: #28351c; background: var(--green); }
 .button-accent:hover:not(:disabled) { background: #b6df2f; }
 .send-arrow { font-size: 15px; }

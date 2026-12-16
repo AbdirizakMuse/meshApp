@@ -8,10 +8,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="assets/styles.css?v=5" />
+    <link rel="stylesheet" href="assets/styles.css?v=6" />
     <script src="assets/config.js?v=2"></script>
     <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
-    <script type="module" src="assets/app.js?v=5"></script>
+    <script type="module" src="assets/app.js?v=6"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -131,15 +131,27 @@
             <div class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions text">
               <div class="empty-state log-empty"><span class="empty-orbit" aria-hidden="true"><i></i></span><p>Waiting for channel traffic</p><span>Received messages will appear here.</span></div>
             </div>
-            <div class="send-bar">
-              <div class="send-composer">
-                <label for="radio-message">Message to selected channel</label>
-                <div class="send-compose-row">
-                  <input id="radio-message" type="text" autocomplete="off" placeholder="Type a message" />
-                  <span class="message-byte-count" id="radio-message-bytes">0 / 233 bytes</span>
+            <div class="send-composers">
+              <div class="send-bar">
+                <div class="send-composer">
+                  <label for="radio-message">Message to selected channel</label>
+                  <div class="send-compose-row">
+                    <input id="radio-message" type="text" autocomplete="off" placeholder="Type a message" />
+                    <span class="message-byte-count" id="radio-message-bytes">0 / 233 bytes</span>
+                  </div>
                 </div>
+                <button class="button button-accent" id="send-button" type="button" disabled><span>Send via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span></button>
               </div>
-              <button class="button button-accent" id="send-button" type="button" disabled><span>Send via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span></button>
+              <div class="send-bar soil-humidity-bar">
+                <div class="send-composer">
+                  <label for="soil-humidity">Soil humidity value</label>
+                  <div class="send-compose-row">
+                    <input id="soil-humidity" type="number" step="any" autocomplete="off" placeholder="e.g. 3000" />
+                  </div>
+                  <span class="soil-humidity-help">Sends a JSON reading for Ahmed on the selected channel.</span>
+                </div>
+                <button class="button button-accent" id="soil-humidity-send" type="button" disabled><span>Send reading via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span></button>
+              </div>
             </div>
           </section>
         </div>

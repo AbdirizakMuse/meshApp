@@ -52,6 +52,8 @@ const elements = {
   send: document.querySelector("#send-button"),
   radioMessage: document.querySelector("#radio-message"),
   radioMessageBytes: document.querySelector("#radio-message-bytes"),
+  soilHumidity: document.querySelector("#soil-humidity"),
+  soilHumiditySend: document.querySelector("#soil-humidity-send"),
   clear: document.querySelector("#clear-button"),
   footerNode: document.querySelector("#footer-node"),
   footerTransport: document.querySelector("#footer-transport"),
@@ -324,15 +326,32 @@ function updateSendButton() {
   const mqttReady = Boolean(mqttController?.client.connected);
   const radioText = elements.radioMessage.value;
   const radioMessageBytes = new TextEncoder().encode(radioText).length;
+  const soilHumidityText = elements.soilHumidity.value;
+  const soilHumidityValue = Number(soilHumidityText);
+  const soilHumidityPayload = soilHumidityText !== "" && Number.isFinite(soilHumidityValue)
+    ? buildSoilHumidityMessage(soilHumidityValue)
+    : "";
   elements.radioMessageBytes.textContent = `${radioMessageBytes} / ${MAX_MESSAGE_BYTES} bytes`;
   elements.radioMessageBytes.classList.toggle("over-limit", radioMessageBytes > MAX_MESSAGE_BYTES);
   elements.send.disabled = transportMode !== "radio"
     || !radioReady
     || !radioText.trim()
     || radioMessageBytes > MAX_MESSAGE_BYTES;
+  elements.soilHumiditySend.disabled = transportMode !== "radio"
+    || !radioReady
+    || !soilHumidityPayload
+    || new TextEncoder().encode(soilHumidityPayload).length > MAX_MESSAGE_BYTES;
   elements.mqttSend.disabled = transportMode !== "mqtt"
     || !mqttReady
     || !elements.mqttMessage.value.trim();
+}
+
+function buildSoilHumidityMessage(value) {
+  return JSON.stringify({
+    node_id: "Ahmed",
+    timestamp: new Date().toISOString(),
+    data_packs: [{ variable: "Soil humidity", value }],
+  });
 }
 
 function setConnected(connected) {
@@ -633,6 +652,35 @@ async function sendMessage() {
   }
 }
 
+async function sendSoilHumidity() {
+  const inputValue = elements.soilHumidity.value;
+  const value = Number(inputValue);
+  if (transportMode !== "radio" || !radio || selectedChannel === null) return;
+  if (!inputValue || !Number.isFinite(value)) {
+    showToast("Enter a valid soil humidity number.");
+    return;
+  }
+
+  const message = buildSoilHumidityMessage(value);
+  if (new TextEncoder().encode(message).length > MAX_MESSAGE_BYTES) {
+    showToast(`Meshtastic messages are limited to ${MAX_MESSAGE_BYTES} UTF-8 bytes.`);
+    return;
+  }
+
+  elements.soilHumiditySend.disabled = true;
+  elements.soilHumiditySend.innerHTML = "<span>Sending…</span>";
+  try {
+    await radio.sendText(message, "broadcast", true, selectedChannel);
+    elements.soilHumidity.value = "";
+    showToast("Soil humidity sent via LoRa.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    elements.soilHumiditySend.innerHTML = '<span>Send reading via LoRa</span><span class="send-arrow" aria-hidden="true">↗</span>';
+    updateSendButton();
+  }
+}
+
 async function sendMqttMessage() {
   const text = elements.mqttMessage.value.trim();
   if (transportMode !== "mqtt" || !text || !mqttController?.client.connected) return;
@@ -670,6 +718,11 @@ elements.radioMessage.addEventListener("input", updateSendButton);
 elements.radioMessage.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing) sendMessage();
 });
+elements.soilHumidity.addEventListener("input", updateSendButton);
+elements.soilHumidity.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) sendSoilHumidity();
+});
+elements.soilHumiditySend.addEventListener("click", sendSoilHumidity);
 elements.modeRadio.addEventListener("click", () => setTransportMode("radio"));
 elements.modeMqtt.addEventListener("click", () => setTransportMode("mqtt"));
 elements.mqttSend.addEventListener("click", sendMqttMessage);
